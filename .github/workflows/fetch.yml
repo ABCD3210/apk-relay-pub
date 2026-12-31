@@ -1,0 +1,46 @@
+name: fetch-apk
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download APK
+        run: |
+          UA="Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+          try_url() {
+            echo "== try $1"
+            rm -f cand.bin
+            curl -fL --retry 1 --max-time 240 -A "$UA" -H "Referer: https://apkpure.com/" -o cand.bin "$1" || return 1
+            if [ -s cand.bin ] && [ "$(head -c 2 cand.bin | od -An -tx1 | tr -d ' \n')" = "504b" ]; then cp cand.bin tm.apk; echo "zip size: $(stat -c%s tm.apk)"; return 0; fi
+            echo "not a zip:"; head -c 200 cand.bin; echo; return 1
+          }
+          for u in \
+            "https://d.apkpure.com/b/APK/com.tmobile.pr.mytmobile?version=latest" \
+            "https://d.apkpure.net/b/APK/com.tmobile.pr.mytmobile?version=latest" ; do
+            if try_url "$u"; then break; fi
+          done
+          if [ ! -f tm.apk ]; then
+            echo "== scraping download page"
+            curl -sL --max-time 120 -A "$UA" "https://apkpure.com/t-mobile/com.tmobile.pr.mytmobile/download" -o page.html || true
+            grep -oE 'https://d\.apkpure\.(com|net)[^\"'\'' ]+' page.html | head -5 || true
+            LINK=$(grep -oE 'https://d\.apkpure\.(com|net)[^\"'\'' ]+' page.html | head -1 || true)
+            if [ -n "$LINK" ]; then try_url "$LINK" || true; fi
+          fi
+          ls -l tm.apk 2>/dev/null || echo "no tm.apk"
+          sha256sum tm.apk 2>/dev/null || true
+      - name: Commit
+        run: |
+          git config user.name "apk-bot"
+          git config user.email "apk-bot@users.noreply.github.com"
+          git add -f tm.apk page.html 2>/dev/null || true
+          git commit -m "fetch apk" || echo "nothing to commit"
+          git push
