@@ -19,18 +19,18 @@ jobs:
         run: |
           mkdir -p out
           UA="Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
-          echo "date: $(date -u)" > out/marker.txt
-          for u in "https://d.apkpure.com/b/APK/com.tmobile.tuesdays?version=latest" "https://d.apkpure.net/b/APK/com.tmobile.tuesdays?version=latest"; do
+          : > out/marker.txt
+          for u in "https://d.apkpure.com/b/APK/com.tmobile.pr.mytmobile?versionCode=96013" "https://d.apkpure.net/b/APK/com.tmobile.pr.mytmobile?versionCode=96013" "https://d.apkpure.com/b/APK/com.tmobile.pr.mytmobile?version=9.15.1.96013"; do
             echo "--- $u" >> out/marker.txt
             curl -sL --max-time 200 -A "$UA" -H "Referer: https://apkpure.com/" -o out/tmp.bin -w "http=%{http_code} size=%{size_download}\n" "$u" >> out/marker.txt 2>&1 || true
             echo "magic=$(head -c 2 out/tmp.bin | od -An -tx1 | tr -d ' \n')" >> out/marker.txt
-            if [ "$(head -c 2 out/tmp.bin | od -An -tx1 | tr -d ' \n')" = "504b" ] && [ "$(wc -c < out/tmp.bin)" -gt 1000000 ]; then cp out/tmp.bin tlife.bin; echo SAVED >> out/marker.txt; break; fi
+            if [ "$(head -c 2 out/tmp.bin | od -An -tx1 | tr -d ' \n')" = "504b" ] && [ "$(wc -c < out/tmp.bin)" -gt 1000000 ]; then cp out/tmp.bin tm915.bin; echo SAVED >> out/marker.txt; break; fi
           done
-          sha256sum tlife.bin >> out/marker.txt 2>/dev/null || true
-          ls -l tlife.bin >> out/marker.txt 2>/dev/null || true
+          ls -l tm915.bin >> out/marker.txt 2>/dev/null || true
+          if [ -f tm915.bin ]; then unzip -l tm915.bin | head -8 >> out/marker.txt; fi
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete tlife -y || true
-          if [ -f tlife.bin ]; then gh release create tlife tlife.bin -t tlife -n "$(cat out/marker.txt)" ; else gh release create tlife -t tlife -F out/marker.txt ; fi
+          gh release delete tm915 -y || true
+          if [ -f tm915.bin ]; then gh release create tm915 tm915.bin -t tm915 -n "$(cat out/marker.txt)"; else gh release create tm915 -t tm915 -F out/marker.txt; fi
