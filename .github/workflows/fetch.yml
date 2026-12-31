@@ -13,40 +13,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Probe sources
+        with:
+          ref: main
+      - name: Probe
         run: |
-          UA="Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-          : > log.txt
-          probe() {
-            echo "== $1" >> log.txt
-            code=$(curl -sL --max-time 90 -A "$UA" -H "Referer: https://apkpure.com/" -o out.bin -w "%{http_code} %{size_download}" "$1" 2>>log.txt)
-            echo "code/size: $code" >> log.txt
-            head -c 2 out.bin | od -An -tx1 >> log.txt
-            echo >> log.txt
-            if [ "$(head -c 2 out.bin | od -An -tx1 | tr -d ' \n')" = "504b" ] && [ $(stat -c%s out.bin) -gt 1000000 ]; then
-              cp out.bin tm.apk
-              echo "SAVED tm.apk" >> log.txt
-              return 0
-            fi
-            return 1
-          }
-          probe "https://d.apkpure.com/b/APK/com.tmobile.pr.mytmobile?version=latest" || \
-          probe "https://d.apkpure.net/b/APK/com.tmobile.pr.mytmobile?version=latest" || \
-          probe "https://apkpure.com/t-mobile/com.tmobile.pr.mytmobile/download" || true
-          if [ ! -f tm.apk ]; then
-            for p in "https://apkpure.com/t-mobile/com.tmobile.pr.mytmobile/download" "https://apkcombo.com/t-mobile/com.tmobile.pr.mytmobile/download/apk" "https://apk.support/download-app/com.tmobile.pr.mytmobile" "https://apkmirror.com/uploads/?q=t-mobile"; do
-              echo "== page $p" >> log.txt
-              curl -sL --max-time 90 -A "$UA" -o page.html -w "code %{http_code} size %{size_download}\n" "$p" >> log.txt 2>&1
-              grep -oE 'https?://[^\"'\'' ]{10,140}\.(apk|xapk)' page.html | head -8 >> log.txt || true
-              grep -oE 'https://d\.apkpure\.(com|net)/[^\"'\'' ]+' page.html | head -5 >> log.txt || true
-            done
-          fi
-          ls -l tm.apk 2>/dev/null >> log.txt || echo "no tm.apk" >> log.txt
-          sha256sum tm.apk 2>/dev/null >> log.txt || true
-      - name: Commit
+          set -x
+          mkdir -p out
+          date -u > out/marker.txt
+          echo "runner ip:" >> out/marker.txt
+          curl -s --max-time 20 https://api.ipify.org >> out/marker.txt || echo "ipfail" >> out/marker.txt
+          UA="Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
+          for u in "https://d.apkpure.com/b/APK/com.tmobile.pr.mytmobile?version=latest" "https://apkpure.com/t-mobile/com.tmobile.pr.mytmobile/download" "https://apkmirror.com/" "https://www.google.com/"; do
+            echo "--- $u" >> out/marker.txt
+            curl -sL --max-time 60 -A "$UA" -o out/tmp.bin -w "http=%{http_code} size=%{size_download} type=%{content_type}\n" "$u" >> out/marker.txt 2>&1
+            echo "magic=$(head -c 2 out/tmp.bin | od -An -tx1 | tr -d ' \n')" >> out/marker.txt
+            if [ "$(wc -c < out/tmp.bin)" -gt 500000 ] && [ "$(head -c 2 out/tmp.bin | od -An -tx1 | tr -d ' \n')" = "504b" ]; then cp out/tmp.bin tm.apk; echo "SAVED" >> out/marker.txt; break; fi
+          done
+          ls -l >> out/marker.txt
+          sha256sum tm.apk >> out/marker.txt 2>/dev/null || true
+      - name: Push back
         run: |
-          git config user.name "apk-bot"
-          git config user.email "apk-bot@users.noreply.github.com"
-          git add -f log.txt tm.apk page.html 2>/dev/null || true
-          git commit -m "probe result" || echo "nothing to commit"
-          git push
+          set -x
+          git config user.name apk-bot
+          git config user.email apk-bot@users.noreply.github.com
+          git add -f out/marker.txt tm.apk || true
+          git commit -m "probe $(date -u +%s)" || echo none
+          git push origin HEAD:main
